@@ -24,6 +24,29 @@ which is the lock itself. A run that waited would then read the state from befor
 READ COMMITTED each statement sees fresh data, and both sources are read in a single statement so
 they still come from one snapshot.
 
-## Each run reads every transaction
-This is simple and correct, and it lets a late transaction fix an old result. The cost: a run grows
-with the whole history. Incremental runs come next, once a benchmark shows where it hurts.
+## Runs read only what may have changed
+A run looks at references with new transactions, plus those still `pending` or missing, because time
+or a different grace period can change them. Everything else keeps its last status.
+
+`npm run bench`, 100 new references per run, median of 10 runs on one development machine:
+
+| References stored | Full run | Incremental run |
+|---|---|---|
+| 10,000 | 127 ms | 26 ms |
+| 100,000 | 790 ms | 26 ms |
+
+The cost: an incremental run still grows with the number of unresolved items, and the benchmark has
+none. A full run is available with `full: true`, and a test checks that both end in the same state.
+
+## "New" is decided by database transaction, not by time or id
+Timestamps and sequence ids are assigned before the commit. A slow transaction can commit after a run
+with a value lower than what that run already saw, and would be skipped forever. Each row stores its
+PostgreSQL transaction id, and a run saves the oldest one still open. The next run starts there, so
+it may read a row twice but never skips one.
+
+The cost: a long open transaction makes runs reread more. After restoring a dump into another
+database the ids no longer compare, so the next run must be a full one.
+
+## Not solved: the first run is slow
+It writes items one at a time: about 24 s for 100,000 references in the same benchmark. Writing in
+batches is the next improvement.

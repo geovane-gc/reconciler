@@ -1,4 +1,5 @@
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
+import * as fc from 'fast-check'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
 import type { Transaction } from '../src/reconcile.ts'
@@ -82,7 +83,7 @@ test('running again without new data changes nothing', async () => {
   await ingest(pool, [tx('ledger', 1), tx('bank', 1)])
   await run(pool, 'ledger', 'bank', options)
   const second = await run(pool, 'ledger', 'bank', options)
-  expect(second).toMatchObject({ changed: [], total: 1 })
+  expect(second).toMatchObject({ changed: [] })
   expect(await count('item_events')).toBe(1)
 })
 
@@ -105,3 +106,71 @@ test('a run that fails halfway leaves nothing behind and can be repeated', async
   await run(pool, 'ledger', 'bank', options)
   expect(await count('items')).toBe(2)
 })
+
+test('looks only at new and waiting references', async () => {
+  await ingest(pool, [tx('ledger', 1), tx('bank', 1), tx('ledger', 2)])
+  await run(pool, 'ledger', 'bank', options)
+  await ingest(pool, [tx('ledger', 3), tx('bank', 3)])
+  // 2 is still waiting for its other side and 3 is new. 1 is settled.
+  expect(await run(pool, 'ledger', 'bank', options)).toMatchObject({ examined: 2 })
+})
+
+test('a pending item expires without any new data', async () => {
+  await ingest(pool, [tx('ledger', 1, { occurredAt: options.asOf })])
+  await run(pool, 'ledger', 'bank', options)
+  const later = new Date(options.asOf.getTime() + options.graceMs + 1)
+  await run(pool, 'ledger', 'bank', { ...options, asOf: later })
+  expect(await history()).toEqual(['new -> pending', 'pending -> missing_right'])
+})
+
+test('does not skip a transaction that started before a run and committed after it', async () => {
+  await ingest(pool, [tx('ledger', 1), tx('bank', 1)])
+  await run(pool, 'ledger', 'bank', options)
+
+  const slow = await pool.connect()
+  try {
+    await slow.query('BEGIN')
+    await slow.query(
+      `INSERT INTO transactions (source, external_id, reference, amount, currency, occurred_at)
+       VALUES ('bank', 'bank-1b', 'order-1', 1000, 'USD', now())`,
+    )
+    await ingest(pool, [tx('ledger', 2), tx('bank', 2)])
+    await run(pool, 'ledger', 'bank', options)
+    await slow.query('COMMIT')
+  } finally {
+    slow.release()
+  }
+
+  const { changed } = await run(pool, 'ledger', 'bank', options)
+  expect(changed).toMatchObject([{ reference: 'order-1', status: 'duplicate' }])
+})
+
+test('incremental runs end in the same state as a full run', async () => {
+  const transaction = fc.record({
+    source: fc.constantFrom('ledger', 'bank'),
+    externalId: fc.integer({ min: 1, max: 12 }).map(String),
+    reference: fc.constantFrom('a', 'b', 'c', 'd', 'e'),
+    amount: fc.constantFrom(1n, 2n),
+    currency: fc.constantFrom('USD', 'BRL'),
+    occurredAt: fc.integer({ min: 0, max: 5 }).map((minute) => new Date(minute * 60_000)),
+  })
+  const step = fc.record({
+    batch: fc.array(transaction, { maxLength: 4 }),
+    minute: fc.integer({ min: 0, max: 10 }),
+    graceMs: fc.constantFrom(0, 60_000, 180_000),
+  })
+
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { minLength: 1, maxLength: 6 }), async (steps) => {
+      await pool.query('TRUNCATE transactions, runs, items, item_events')
+      for (const { batch, minute, graceMs } of steps) {
+        await ingest(pool, batch)
+        const at = { asOf: new Date(minute * 60_000), graceMs }
+        await run(pool, 'ledger', 'bank', at)
+        const check = await run(pool, 'ledger', 'bank', { ...at, full: true })
+        expect(check.changed).toEqual([])
+      }
+    }),
+    { numRuns: 60 },
+  )
+}, 60_000)

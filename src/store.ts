@@ -9,7 +9,17 @@ export type IngestReport = {
   conflicts: string[]
 }
 
-export type RunReport = { runId: string; changed: Result[]; total: number }
+export type RunOptions = Options & {
+  /** Reads the whole history instead of only what may have changed. */
+  full?: boolean
+}
+
+export type RunReport = {
+  runId: string
+  changed: Result[]
+  /** How many references this run looked at. */
+  examined: number
+}
 
 type TransactionRow = {
   source: string
@@ -62,7 +72,7 @@ export async function run(
   pool: Pool,
   leftSource: string,
   rightSource: string,
-  options: Options,
+  options: RunOptions,
 ): Promise<RunReport> {
   if (leftSource === rightSource) throw new Error('the two sources must be different')
 
@@ -72,12 +82,21 @@ export async function run(
       JSON.stringify([leftSource, rightSource]),
     ])
 
-    // Both sides in one statement, so they come from the same snapshot.
-    const { rows } = await client.query<TransactionRow>(
-      'SELECT * FROM transactions WHERE source IN ($1, $2)',
+    const last = await client.query<{ watermark: string }>(
+      `SELECT watermark FROM runs WHERE left_source = $1 AND right_source = $2
+       ORDER BY id DESC LIMIT 1`,
       [leftSource, rightSource],
     )
-    const transactions = rows.map(toTransaction)
+    // Taken before reading: a row stored in between is read now and again next time, never skipped.
+    const current = await client.query<{ watermark: string }>(
+      'SELECT pg_snapshot_xmin(pg_current_snapshot()) AS watermark',
+    )
+    const watermark = current.rows[0]!.watermark
+
+    const since = options.full ? undefined : last.rows[0]?.watermark
+    const transactions = since
+      ? await readAffected(client, leftSource, rightSource, since)
+      : await readAll(client, leftSource, rightSource)
     const results = reconcile(
       transactions.filter((t) => t.source === leftSource),
       transactions.filter((t) => t.source === rightSource),
@@ -86,14 +105,15 @@ export async function run(
 
     const stored = await client.query<ItemRow>(
       `SELECT reference, status, left_ids, right_ids FROM items
-       WHERE left_source = $1 AND right_source = $2`,
-      [leftSource, rightSource],
+       WHERE left_source = $1 AND right_source = $2 AND reference = ANY($3)`,
+      [leftSource, rightSource, results.map((result) => result.reference)],
     )
     const previous = new Map(stored.rows.map((item) => [item.reference, item]))
 
     const created = await client.query<{ id: string }>(
-      'INSERT INTO runs (left_source, right_source, as_of) VALUES ($1, $2, $3) RETURNING id',
-      [leftSource, rightSource, options.asOf],
+      `INSERT INTO runs (left_source, right_source, as_of, watermark)
+       VALUES ($1, $2, $3, $4) RETURNING id`,
+      [leftSource, rightSource, options.asOf, watermark],
     )
     const runId = created.rows[0]!.id
 
@@ -120,8 +140,42 @@ export async function run(
         ],
       )
     }
-    return { runId, changed, total: results.length }
+    return { runId, changed, examined: results.length }
   })
+}
+
+// Each reader gets both sides in one statement, so they come from the same snapshot.
+
+async function readAll(client: PoolClient, left: string, right: string): Promise<Transaction[]> {
+  const { rows } = await client.query<TransactionRow>(
+    'SELECT * FROM transactions WHERE source IN ($1, $2)',
+    [left, right],
+  )
+  return rows.map(toTransaction)
+}
+
+/**
+ * Reads every transaction of the references whose status may differ from the last run: those with
+ * new transactions, and those whose status depends on the time or the grace period.
+ */
+async function readAffected(
+  client: PoolClient,
+  left: string,
+  right: string,
+  since: string,
+): Promise<Transaction[]> {
+  const { rows } = await client.query<TransactionRow>(
+    `WITH affected AS (
+       SELECT reference FROM transactions WHERE source IN ($1, $2) AND ingested_xid >= $3
+       UNION
+       SELECT reference FROM items
+       WHERE left_source = $1 AND right_source = $2
+         AND status IN ('pending', 'missing_left', 'missing_right')
+     )
+     SELECT t.* FROM transactions t JOIN affected USING (reference) WHERE t.source IN ($1, $2)`,
+    [left, right, since],
+  )
+  return rows.map(toTransaction)
 }
 
 async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {

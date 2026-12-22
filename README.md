@@ -24,12 +24,13 @@ Needs Node.js 24+ and Docker, which the storage tests use to start a real Postgr
 npm install
 npm run typecheck
 npm test
+npm run bench   # optional, under a minute
 ```
 
 ## How it works
 
 - `src/reconcile.ts`: the rules, as a pure function with no database or clock.
-- `src/store.ts`: idempotent ingestion, and runs that record only what changed.
+- `src/store.ts`: idempotent ingestion, and incremental runs that record only what changed.
 - `src/schema.sql`: the tables.
 
 The reasoning and trade-offs are in [docs/decisions.md](docs/decisions.md).
@@ -38,4 +39,8 @@ The reasoning and trade-offs are in [docs/decisions.md](docs/decisions.md).
 
 1. HTTP API to ingest transactions and list open mismatches
 2. Metrics and structured logs
-3. Incremental runs, with a benchmark before and after
+3. Batched writes, to speed up the first run
+
+## License
+
+[MIT](LICENSE)

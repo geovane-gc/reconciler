@@ -2,17 +2,22 @@
   "name": "reconciler",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Reconciles transactions from two sources that disagree, arrive late or arrive twice.",
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "start": "node src/server.ts",
     "typecheck": "tsc",
     "test": "vitest run",
+    "bench": "node bench/runs.ts",
     "test:unit": "vitest run test/reconcile.test.ts"
   },
   "dependencies": {
+    "@prometheus-io/client": "^0.16.1",
+    "fastify": "^5.12.10",
     "pg": "^8.23.1"
   },
   "devDependencies": {

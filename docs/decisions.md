@@ -15,15 +15,52 @@ cost: split payments always need a person.
 Sources settle at different speeds, so an immediate alert would mostly be noise. The cost: a real
 problem is reported only after the grace period.
 
-## Runs take a lock per pair of sources, under READ COMMITTED
-Two workers comparing against the same old state would both record the same change. An advisory lock
-makes the second one wait.
+## One run at a time per pair of sources, under READ COMMITTED
+Two workers comparing against the same old state would both record the same change, so a run takes
+an advisory lock. If the lock is taken the run fails at once, and the API answers `409`. Waiting
+would be friendlier, but each waiting run holds a database connection, and a few of them would stop
+ingestion too. The cost: callers must retry.
 
 REPEATABLE READ looks safer and would be wrong here: its snapshot is taken by the first statement,
-which is the lock itself. A run that waited would then read the state from before the wait. Under
-READ COMMITTED each statement sees fresh data, and both sources are read in a single statement so
-they still come from one snapshot.
+which is the lock itself. A run could take the lock just after another one commits and still read the
+state from before it. Under READ COMMITTED each statement sees fresh data, and both sources are read
+in a single statement so they still come from one snapshot.
 
-## Each run reads every transaction
-This is simple and correct, and it lets a late transaction fix an old result. The cost: a run grows
-with the whole history. Incremental runs come next, once a benchmark shows where it hurts.
+## Runs read only what may have changed
+A run looks at references with new transactions, plus those still `pending` or missing, because time
+or a different grace period can change them. Everything else keeps its last status.
+
+`npm run bench`, 100 new references per run, median of 10 runs on one development machine:
+
+| References stored | Full run | Incremental run |
+|---|---|---|
+| 10,000 | 127 ms | 26 ms |
+| 100,000 | 790 ms | 26 ms |
+
+The cost: an incremental run still grows with the number of unresolved items, and the benchmark has
+none. A full run is available with `full: true`, and a test checks that both end in the same state.
+
+## "New" is decided by database transaction, not by time or id
+Timestamps and sequence ids are assigned before the commit. A slow transaction can commit after a run
+with a value lower than what that run already saw, and would be skipped forever. Each row stores its
+PostgreSQL transaction id, and a run saves the oldest one still open. The next run starts there, so
+it may read a row twice but never skips one.
+
+The cost: a long open transaction makes runs reread more. After restoring a dump into another
+database the ids no longer compare, so the next run must be a full one.
+
+## Not solved: the first run is slow
+It writes items one at a time: about 24 s for 100,000 references in the same benchmark. Writing in
+batches is the next improvement.
+
+## The API takes amounts as strings and never fixes input
+JSON numbers lose precision on large values, so `"1000"` is accepted and `1000` is not. Unknown
+fields are rejected too: a typo should fail, not be dropped. The cost: clients must format amounts.
+
+## Metrics carry no source or reference, and logs carry no amounts
+Callers choose source names, and each new label value is a new time series forever. The logs have the
+source and ids needed to investigate. The cost: finding which source is failing takes a log search.
+
+## Not solved: authentication
+Anyone who reaches the port can read and write. The server listens on `127.0.0.1` by default and must
+stay behind something that authenticates callers.

@@ -6,7 +6,7 @@ provider, and tells you where they do not. Written in TypeScript on PostgreSQL.
 It is built for what goes wrong in practice: events that arrive twice, arrive late, arrive with
 different content, or are processed by two workers at once.
 
-> **Status:** early. The engine and its storage work and are tested. There is no HTTP API yet.
+> **Status:** early. It works and is tested, but has no authentication: keep it on a private network.
 
 | Status | Meaning |
 |---|---|
@@ -16,26 +16,63 @@ different content, or are processed by two workers at once.
 | `amount_mismatch` / `currency_mismatch` | Both arrived and disagree |
 | `duplicate` | A side has the same reference more than once, so a person must decide |
 
-## Run the tests
+## Try it
 
-Needs Node.js 24+ and Docker, which the storage tests use to start a real PostgreSQL.
+Needs Node.js 24+ and Docker.
 
 ```sh
 npm install
+docker run -d --name reconciler-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=dev postgres:17-alpine
+DATABASE_URL=postgres://postgres:dev@127.0.0.1:5432/postgres npm start
+```
+
+Send a transaction from each side, reconcile, and list the result. Amounts are strings in minor units:
+
+```sh
+post() { curl -s "http://127.0.0.1:3000$1" -H 'content-type: application/json' -d "$2"; echo; }
+
+post /sources/ledger/transactions '{"transactions":[{"externalId":"l1","reference":"order-1","amount":"1000","currency":"USD","occurredAt":"2026-01-10T10:00:00Z"}]}'
+post /sources/bank/transactions '{"transactions":[{"externalId":"b1","reference":"order-1","amount":"990","currency":"USD","occurredAt":"2026-01-10T10:05:00Z"}]}'
+post /runs '{"left":"ledger","right":"bank","graceSeconds":3600}'
+curl -s 'http://127.0.0.1:3000/items?left=ledger&right=bank&status=amount_mismatch'
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /sources/:source/transactions` | Stores up to 1,000 transactions. Safe to retry |
+| `POST /runs` | Reconciles two sources. `409` if that pair is already running |
+| `GET /items` | Lists results by `status`. Pass `next` as `after` for the next page |
+| `GET /metrics` | Prometheus metrics, such as `reconciler_unresolved_items` |
+| `GET /health` | `503` when the database is unreachable |
+
+Logs are JSON, one line per event, with a request id. Settings: `DATABASE_URL` (required), `HOST`,
+`PORT` and `LOG_LEVEL`.
+
+## Run the tests
+
+They use Docker to start a real PostgreSQL.
+
+```sh
 npm run typecheck
 npm test
+npm run bench   # optional, under a minute
 ```
 
 ## How it works
 
 - `src/reconcile.ts`: the rules, as a pure function with no database or clock.
-- `src/store.ts`: idempotent ingestion, and runs that record only what changed.
+- `src/store.ts`: idempotent ingestion, and incremental runs that record only what changed.
+- `src/app.ts`: the HTTP API.
+- `src/metrics.ts`: the Prometheus metrics.
 - `src/schema.sql`: the tables.
 
 The reasoning and trade-offs are in [docs/decisions.md](docs/decisions.md).
 
 ## Next
 
-1. HTTP API to ingest transactions and list open mismatches
-2. Metrics and structured logs
-3. Incremental runs, with a benchmark before and after
+1. Batched writes, to speed up the first run
+2. Authentication
+
+## License
+
+[MIT](LICENSE)

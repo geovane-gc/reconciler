@@ -2,8 +2,8 @@ import { Writable } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
-import { buildApp } from '../src/app.ts'
-import { startDatabase } from './database.ts'
+import { buildApp } from '../../src/app.ts'
+import { startDatabase } from '../support/database.ts'
 
 let database: Awaited<ReturnType<typeof startDatabase>>
 let app: FastifyInstance

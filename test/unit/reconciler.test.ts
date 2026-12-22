@@ -1,11 +1,13 @@
 import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { reconcile, type Transaction } from '../src/reconcile.ts'
+import { Reconciler } from '../../src/domain/reconciliation/reconciler.ts'
+import { ReconciliationPolicy } from '../../src/domain/reconciliation/reconciliation-policy.ts'
+import { toTransaction, type TransactionFields } from '../support/transaction.ts'
 
 const asOf = new Date('2026-01-10T12:00:00Z')
 const options = { asOf, graceMs: 60_000 }
 
-function tx(source: string, overrides: Partial<Transaction> = {}): Transaction {
+function tx(source: string, overrides: Partial<TransactionFields> = {}): TransactionFields {
   return {
     source,
     externalId: `${source}-1`,
@@ -17,7 +19,13 @@ function tx(source: string, overrides: Partial<Transaction> = {}): Transaction {
   }
 }
 
-const statusOf = (left: Transaction[], right: Transaction[]) =>
+const reconcile = (left: TransactionFields[], right: TransactionFields[], { asOf, graceMs }: typeof options) =>
+  new Reconciler(new ReconciliationPolicy(asOf, graceMs)).reconcile(
+    left.map(toTransaction),
+    right.map(toTransaction),
+  )
+
+const statusOf = (left: TransactionFields[], right: TransactionFields[]) =>
   reconcile(left, right, options).map((r) => r.status)
 
 describe('reconcile', () => {

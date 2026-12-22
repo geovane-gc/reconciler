@@ -1,32 +1,41 @@
-// Compares a full run with an incremental one as the stored history grows.
 import { performance } from 'node:perf_hooks'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import pg from 'pg'
-import type { Transaction } from '../src/reconcile.ts'
-import { ingest, migrate, run } from '../src/store.ts'
+import { IngestTransactions } from '../src/application/use-cases/ingest-transactions.ts'
+import { RunReconciliation } from '../src/application/use-cases/run-reconciliation.ts'
+import { ReconciliationPolicy } from '../src/domain/reconciliation/reconciliation-policy.ts'
+import { SourcePair } from '../src/domain/reconciliation/source-pair.ts'
+import { Money } from '../src/domain/transaction/money.ts'
+import { Transaction } from '../src/domain/transaction/transaction.ts'
+import { migrate } from '../src/infrastructure/postgres/migrate.ts'
+import { PostgresReconciliationUnitOfWork } from '../src/infrastructure/postgres/postgres-reconciliation-unit-of-work.ts'
+import { PostgresTransactionRepository } from '../src/infrastructure/postgres/postgres-transaction-repository.ts'
 
 const HISTORY = [10_000, 100_000]
 const NEW_REFERENCES = 100
 const SAMPLES = 10
-const options = { asOf: new Date('2026-01-10T12:00:00Z'), graceMs: 60_000 }
+const pair = new SourcePair('ledger', 'bank')
+const policy = new ReconciliationPolicy(new Date('2026-01-10T12:00:00Z'), 60_000)
 
 const container = await new PostgreSqlContainer('postgres:17-alpine').start()
 const pool = new pg.Pool({ connectionString: container.getConnectionUri() })
+const ingestTransactions = new IngestTransactions(new PostgresTransactionRepository(pool))
+const runReconciliation = new RunReconciliation(new PostgresReconciliationUnitOfWork(pool))
 
 try {
   await migrate(pool)
   for (const size of HISTORY) {
     await pool.query('TRUNCATE transactions, runs, items, item_events RESTART IDENTITY')
     await seed(size)
-    const first = await time(() => run(pool, 'ledger', 'bank', options))
+    const first = await time(() => runReconciliation.execute(pair, policy, false))
     await pool.query('VACUUM ANALYZE')
 
     const timings = { full: [] as number[], incremental: [] as number[] }
     for (let i = 0; i < SAMPLES * 2; i++) {
-      await ingest(pool, newPairs(`${size}-${i}`))
+      await ingestTransactions.execute(newPairs(`${size}-${i}`))
       const full = i % 2 === 0
       const elapsed = await time(async () => {
-        const { changed } = await run(pool, 'ledger', 'bank', { ...options, full })
+        const { changed } = await runReconciliation.execute(pair, policy, full)
         if (changed.length !== NEW_REFERENCES) throw new Error(`unexpected changes: ${changed.length}`)
       })
       timings[full ? 'full' : 'incremental'].push(elapsed)
@@ -52,14 +61,16 @@ async function seed(size: number): Promise<void> {
 
 function newPairs(label: string): Transaction[] {
   return Array.from({ length: NEW_REFERENCES }, (_, n) => n).flatMap((n) =>
-    ['ledger', 'bank'].map((source) => ({
-      source,
-      externalId: `${source}-${label}-${n}`,
-      reference: `new-${label}-${n}`,
-      amount: 1000n,
-      currency: 'USD',
-      occurredAt: new Date('2026-01-10T10:00:00Z'),
-    })),
+    ['ledger', 'bank'].map(
+      (source) =>
+        new Transaction({
+          source,
+          externalId: `${source}-${label}-${n}`,
+          reference: `new-${label}-${n}`,
+          money: new Money(1000n, 'USD'),
+          occurredAt: new Date('2026-01-10T10:00:00Z'),
+        }),
+    ),
   )
 }
 

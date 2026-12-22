@@ -21,6 +21,12 @@ export type RunReport = {
   examined: number
 }
 
+export class RunInProgressError extends Error {
+  constructor() {
+    super('another run of these two sources is in progress')
+  }
+}
+
 type TransactionRow = {
   source: string
   external_id: string
@@ -67,7 +73,10 @@ export async function ingest(pool: Pool, batch: Transaction[]): Promise<IngestRe
   })
 }
 
-/** Reconciles two sources and records only what changed since the last run. */
+/**
+ * Reconciles two sources and records only what changed since the last run.
+ * Throws RunInProgressError if the same pair is already being reconciled.
+ */
 export async function run(
   pool: Pool,
   leftSource: string,
@@ -78,9 +87,11 @@ export async function run(
 
   return inTransaction(pool, async (client) => {
     // One run at a time per pair. See docs/decisions.md for why this needs READ COMMITTED.
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
-      JSON.stringify([leftSource, rightSource]),
-    ])
+    const lock = await client.query<{ acquired: boolean }>(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS acquired',
+      [JSON.stringify([leftSource, rightSource])],
+    )
+    if (!lock.rows[0]!.acquired) throw new RunInProgressError()
 
     const last = await client.query<{ watermark: string }>(
       `SELECT watermark FROM runs WHERE left_source = $1 AND right_source = $2
@@ -142,6 +153,35 @@ export async function run(
     }
     return { runId, changed, examined: results.length }
   })
+}
+
+export type ItemFilter = {
+  status?: Status | undefined
+  /** Only references after this one, to read the next page. */
+  after?: string | undefined
+  limit: number
+}
+
+export async function listItems(
+  pool: Pool,
+  leftSource: string,
+  rightSource: string,
+  filter: ItemFilter,
+): Promise<Result[]> {
+  const { rows } = await pool.query<ItemRow>(
+    `SELECT reference, status, left_ids, right_ids FROM items
+     WHERE left_source = $1 AND right_source = $2
+       AND ($3::text IS NULL OR status = $3)
+       AND ($4::text IS NULL OR reference > $4)
+     ORDER BY reference LIMIT $5`,
+    [leftSource, rightSource, filter.status ?? null, filter.after ?? null, filter.limit],
+  )
+  return rows.map((row) => ({
+    reference: row.reference,
+    status: row.status,
+    leftIds: row.left_ids,
+    rightIds: row.right_ids,
+  }))
 }
 
 // Each reader gets both sides in one statement, so they come from the same snapshot.

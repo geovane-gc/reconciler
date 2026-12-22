@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS items_waiting ON items (left_source, right_source, reference)
   WHERE status IN ('pending', 'missing_left', 'missing_right');
+CREATE INDEX IF NOT EXISTS items_unresolved ON items (status) WHERE status <> 'matched';
 
 -- Append-only history: one row each time an item changes.
 CREATE TABLE IF NOT EXISTS item_events (

@@ -1,6 +1,6 @@
 import pg from 'pg'
 import { buildApp } from './app.ts'
-import { migrate } from './store.ts'
+import { migrate } from './infrastructure/postgres/migrate.ts'
 
 const connectionString = process.env.DATABASE_URL
 if (!connectionString) throw new Error('DATABASE_URL is required')
@@ -8,8 +8,9 @@ if (!connectionString) throw new Error('DATABASE_URL is required')
 const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 5_000 })
 const app = buildApp(pool, { level: process.env.LOG_LEVEL ?? 'info' })
 
-// Without a listener, an idle connection that drops would crash the process.
-pool.on('error', (error) => app.log.error({ err: error }, 'idle database connection failed'))
+const logInsteadOfCrashing = (error: Error) =>
+  app.log.error({ err: error }, 'idle database connection failed')
+pool.on('error', logInsteadOfCrashing)
 app.addHook('onClose', () => pool.end())
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

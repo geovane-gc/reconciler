@@ -9,11 +9,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "start": "node src/server.ts",
+    "start": "node src/main.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "bench": "node bench/runs.ts",
-    "test:unit": "vitest run test/reconcile.test.ts"
+    "test:unit": "vitest run test/unit"
   },
   "dependencies": {
     "@prometheus-io/client": "^0.16.1",

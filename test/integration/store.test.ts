@@ -1,16 +1,22 @@
 import * as fc from 'fast-check'
 import type pg from 'pg'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
-import type { Transaction } from '../src/reconcile.ts'
-import { ingest, run, RunInProgressError } from '../src/store.ts'
-import { startDatabase } from './database.ts'
+import { RunInProgressError } from '../../src/application/errors/run-in-progress-error.ts'
+import { IngestTransactions } from '../../src/application/use-cases/ingest-transactions.ts'
+import { RunReconciliation } from '../../src/application/use-cases/run-reconciliation.ts'
+import { ReconciliationPolicy } from '../../src/domain/reconciliation/reconciliation-policy.ts'
+import { SourcePair } from '../../src/domain/reconciliation/source-pair.ts'
+import { PostgresReconciliationUnitOfWork } from '../../src/infrastructure/postgres/postgres-reconciliation-unit-of-work.ts'
+import { PostgresTransactionRepository } from '../../src/infrastructure/postgres/postgres-transaction-repository.ts'
+import { startDatabase } from '../support/database.ts'
+import { toTransaction, type TransactionFields } from '../support/transaction.ts'
 
 let database: Awaited<ReturnType<typeof startDatabase>>
 let pool: pg.Pool
 
 const options = { asOf: new Date('2026-01-10T12:00:00Z'), graceMs: 60_000 }
 
-function tx(source: string, n: number, overrides: Partial<Transaction> = {}): Transaction {
+function tx(source: string, n: number, overrides: Partial<TransactionFields> = {}): TransactionFields {
   return {
     source,
     externalId: `${source}-${n}`,
@@ -20,6 +26,21 @@ function tx(source: string, n: number, overrides: Partial<Transaction> = {}): Tr
     occurredAt: new Date('2026-01-10T10:00:00Z'),
     ...overrides,
   }
+}
+
+function ingest(pool: pg.Pool, batch: TransactionFields[]) {
+  const useCase = new IngestTransactions(new PostgresTransactionRepository(pool))
+  return useCase.execute(batch.map(toTransaction))
+}
+
+function run(
+  pool: pg.Pool,
+  left: string,
+  right: string,
+  { asOf, graceMs, full = false }: { asOf: Date; graceMs: number; full?: boolean },
+) {
+  const useCase = new RunReconciliation(new PostgresReconciliationUnitOfWork(pool))
+  return useCase.execute(new SourcePair(left, right), new ReconciliationPolicy(asOf, graceMs), full)
 }
 
 async function history(): Promise<string[]> {
@@ -113,7 +134,6 @@ test('looks only at new and waiting references', async () => {
   await ingest(pool, [tx('ledger', 1), tx('bank', 1), tx('ledger', 2)])
   await run(pool, 'ledger', 'bank', options)
   await ingest(pool, [tx('ledger', 3), tx('bank', 3)])
-  // 2 is still waiting for its other side and 3 is new. 1 is settled.
   expect(await run(pool, 'ledger', 'bank', options)).toMatchObject({ examined: 2 })
 })
 

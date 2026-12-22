@@ -1,6 +1,6 @@
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
 import pg from 'pg'
-import { migrate } from '../src/store.ts'
+import { migrate } from '../../src/infrastructure/postgres/migrate.ts'
 
 export async function startDatabase() {
   const container = await new PostgreSqlContainer('postgres:17-alpine').start()

@@ -1,0 +1,26 @@
+{
+  "name": "reconciler",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reconciles transactions from two sources that disagree, arrive late or arrive twice.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:unit": "vitest run test/reconcile.test.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "^12.2.3",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

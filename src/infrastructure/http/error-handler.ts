@@ -1,5 +1,5 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify'
-import { RunInProgressError } from '../../application/errors/run-in-progress-error.ts'
+import { RunInProgressError } from '../../application/reconciliation/errors/run-in-progress-error.ts'
 import { DomainError } from '../../domain/errors/domain-error.ts'
 
 export function handleError(error: FastifyError, request: FastifyRequest, reply: FastifyReply) {

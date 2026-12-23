@@ -11,7 +11,7 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core'
 import pgTypes from 'pg-types'
-import { ITEM_STATUSES } from '../../domain/reconciliation/item-status.ts'
+import { ITEM_STATUSES } from '../../domain/reconciliation/value-objects/item-status.ts'
 
 const parseAsTheDriverDoes = pgTypes.getTypeParser(pgTypes.builtins.TIMESTAMPTZ)
 

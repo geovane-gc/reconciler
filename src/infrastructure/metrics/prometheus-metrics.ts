@@ -1,5 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client'
-import type { ItemQueries } from '../../application/ports/item-queries.ts'
+import type { ItemQueries } from '../../application/reconciliation/ports/item-queries.ts'
 
 export class PrometheusMetrics {
   readonly registry = new Registry()

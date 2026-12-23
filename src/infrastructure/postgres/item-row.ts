@@ -1,13 +1,15 @@
-import type { ItemStatus } from '../../domain/reconciliation/item-status.ts'
 import { ReconciliationItem } from '../../domain/reconciliation/reconciliation-item.ts'
+import { items } from './schema.ts'
 
-export type ItemRow = {
-  reference: string
-  status: ItemStatus
-  left_ids: string[]
-  right_ids: string[]
+export const itemColumns = {
+  reference: items.reference,
+  status: items.status,
+  leftIds: items.leftIds,
+  rightIds: items.rightIds,
 }
 
-export function toItem(row: ItemRow): ReconciliationItem {
-  return new ReconciliationItem(row.reference, row.status, row.left_ids, row.right_ids)
+export function toItem(
+  row: Pick<typeof items.$inferSelect, keyof typeof itemColumns>,
+): ReconciliationItem {
+  return new ReconciliationItem(row.reference, row.status, row.leftIds, row.rightIds)
 }

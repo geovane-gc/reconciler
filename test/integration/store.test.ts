@@ -1,3 +1,4 @@
+import { drizzle } from 'drizzle-orm/node-postgres'
 import * as fc from 'fast-check'
 import type pg from 'pg'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -29,7 +30,7 @@ function tx(source: string, n: number, overrides: Partial<TransactionFields> = {
 }
 
 function ingest(pool: pg.Pool, batch: TransactionFields[]) {
-  const useCase = new IngestTransactions(new PostgresTransactionRepository(pool))
+  const useCase = new IngestTransactions(new PostgresTransactionRepository(drizzle(pool)))
   return useCase.execute(batch.map(toTransaction))
 }
 
@@ -39,7 +40,7 @@ function run(
   right: string,
   { asOf, graceMs, full = false }: { asOf: Date; graceMs: number; full?: boolean },
 ) {
-  const useCase = new RunReconciliation(new PostgresReconciliationUnitOfWork(pool))
+  const useCase = new RunReconciliation(new PostgresReconciliationUnitOfWork(drizzle(pool)))
   return useCase.execute(new SourcePair(left, right), new ReconciliationPolicy(asOf, graceMs), full)
 }
 
@@ -196,3 +197,48 @@ test('incremental runs end in the same state as a full run', async () => {
     { numRuns: 60 },
   )
 }, 60_000)
+
+test('finds stored items among more references than a statement can bind one by one', async () => {
+  await ingest(pool, [tx('ledger', 1), tx('bank', 1)])
+  await run(pool, 'ledger', 'bank', options)
+  const references = Array.from({ length: 70_000 }, (_, i) => `order-${i}`)
+
+  const found = await new PostgresReconciliationUnitOfWork(drizzle(pool)).execute(
+    new SourcePair('ledger', 'bank'),
+    (session) => session.findItems(references),
+  )
+
+  expect(found).toMatchObject([{ reference: 'order-1', status: 'matched' }])
+})
+
+test.each([
+  '0000-01-01T00:00:00+23:59',
+  '0000-02-29T12:00:00Z',
+  '0001-01-01T00:00:00Z',
+  '0049-12-31T23:59:59.999Z',
+  '0050-06-15T12:34:56.789Z',
+  '0099-12-31T23:59:59Z',
+  '0100-01-01T00:00:00Z',
+  '1900-01-01T00:00:00Z',
+  '1969-12-31T23:59:59.999Z',
+  '9999-12-31T23:59:59.999Z',
+  '9999-12-31T23:59:59-23:59',
+])('stores and reads back %s as the driver does', async (text) => {
+  const occurredAt = new Date(text)
+  const repository = new PostgresTransactionRepository(drizzle(pool))
+  const received = toTransaction(tx('bank', 1, { occurredAt }))
+  await repository.addNew([received])
+  await pool.query(
+    `INSERT INTO transactions (source, external_id, reference, amount, currency, occurred_at)
+     VALUES ('oracle', 'oracle', 'oracle', 1, 'USD', $1)`,
+    [occurredAt],
+  )
+
+  const [known] = await repository.addNew([received])
+
+  const { rows } = await pool.query(
+    `SELECT occurred_at, occurred_at::text AS stored FROM transactions ORDER BY source`,
+  )
+  expect(rows[0].stored).toBe(rows[1].stored)
+  expect(known!.stored.occurredAt).toEqual(rows[1].occurred_at)
+})

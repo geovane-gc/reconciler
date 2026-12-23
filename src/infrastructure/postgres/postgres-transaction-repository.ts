@@ -1,44 +1,74 @@
-import type { Pool } from 'pg'
+import { and, eq, sql } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type {
   KnownTransaction,
   TransactionRepository,
 } from '../../application/ports/transaction-repository.ts'
 import type { Transaction } from '../../domain/transaction/transaction.ts'
-import { toTransaction, type TransactionRow } from './transaction-row.ts'
-import { withTransaction } from './with-transaction.ts'
+import { rethrowDriverError } from './rethrow-driver-error.ts'
+import { transactions } from './schema.ts'
+import { toTransaction, transactionColumns } from './transaction-row.ts'
 
 export class PostgresTransactionRepository implements TransactionRepository {
-  private readonly pool: Pool
+  private readonly db: NodePgDatabase
 
-  constructor(pool: Pool) {
-    this.pool = pool
+  constructor(db: NodePgDatabase) {
+    this.db = db
   }
 
-  addNew(transactions: readonly Transaction[]): Promise<KnownTransaction[]> {
-    const inDeadlockFreeOrder = transactions.toSorted(
+  addNew(batch: readonly Transaction[]): Promise<KnownTransaction[]> {
+    const inDeadlockFreeOrder = batch.toSorted(
       (a, b) => compare(a.source, b.source) || compare(a.externalId, b.externalId),
     )
 
-    return withTransaction(this.pool, async (client) => {
-      const known: KnownTransaction[] = []
-      for (const received of inDeadlockFreeOrder) {
-        const { source, externalId, reference, money, occurredAt } = received
-        const { rowCount } = await client.query(
-          `INSERT INTO transactions (source, external_id, reference, amount, currency, occurred_at)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           ON CONFLICT DO NOTHING`,
-          [source, externalId, reference, money.amount.toString(), money.currency, occurredAt],
-        )
-        if (rowCount === 1) continue
+    return this.db
+      .transaction(
+        async (tx) => {
+          const insertIfNew = tx
+            .insert(transactions)
+            .values({
+              source: sql.placeholder('source'),
+              externalId: sql.placeholder('externalId'),
+              reference: sql.placeholder('reference'),
+              amount: sql.placeholder('amount'),
+              currency: sql.placeholder('currency'),
+              occurredAt: sql.placeholder('occurredAt'),
+            })
+            .onConflictDoNothing()
+            .prepare('')
+          const findStored = tx
+            .select(transactionColumns)
+            .from(transactions)
+            .where(
+              and(
+                eq(transactions.source, sql.placeholder('source')),
+                eq(transactions.externalId, sql.placeholder('externalId')),
+              ),
+            )
+            .prepare('')
 
-        const { rows } = await client.query<TransactionRow>(
-          'SELECT * FROM transactions WHERE source = $1 AND external_id = $2',
-          [source, externalId],
-        )
-        known.push({ received, stored: toTransaction(rows[0]!) })
-      }
-      return known
-    })
+          const known: KnownTransaction[] = []
+          for (const received of inDeadlockFreeOrder) {
+            const { source, externalId, reference, money, occurredAt } = received
+            const { amount, currency } = money
+            const { rowCount } = await insertIfNew.execute({
+              source,
+              externalId,
+              reference,
+              amount,
+              currency,
+              occurredAt,
+            })
+            if (rowCount === 1) continue
+
+            const rows = await findStored.execute({ source, externalId })
+            known.push({ received, stored: toTransaction(rows[0]!) })
+          }
+          return known
+        },
+        { isolationLevel: 'read committed' },
+      )
+      .catch(rethrowDriverError)
   }
 }
 

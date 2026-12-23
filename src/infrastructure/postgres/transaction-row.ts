@@ -1,21 +1,20 @@
 import { Money } from '../../domain/transaction/money.ts'
 import { Transaction } from '../../domain/transaction/transaction.ts'
+import { transactions } from './schema.ts'
 
-export type TransactionRow = {
-  source: string
-  external_id: string
-  reference: string
-  amount: string
-  currency: string
-  occurred_at: Date
+export const transactionColumns = {
+  source: transactions.source,
+  externalId: transactions.externalId,
+  reference: transactions.reference,
+  amount: transactions.amount,
+  currency: transactions.currency,
+  occurredAt: transactions.occurredAt,
 }
 
-export function toTransaction(row: TransactionRow): Transaction {
-  return new Transaction({
-    source: row.source,
-    externalId: row.external_id,
-    reference: row.reference,
-    money: new Money(BigInt(row.amount), row.currency),
-    occurredAt: row.occurred_at,
-  })
+export function toTransaction({
+  amount,
+  currency,
+  ...row
+}: Pick<typeof transactions.$inferSelect, keyof typeof transactionColumns>): Transaction {
+  return new Transaction({ ...row, money: new Money(amount, currency) })
 }

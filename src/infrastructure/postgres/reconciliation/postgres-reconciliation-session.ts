@@ -1,5 +1,4 @@
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm'
-import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { union } from 'drizzle-orm/pg-core'
 import type {
   ItemChange,
@@ -9,10 +8,9 @@ import type { ReconciliationItem } from '../../../domain/reconciliation/entities
 import type { SourcePair } from '../../../domain/reconciliation/value-objects/source-pair.ts'
 import type { Transaction } from '../../../domain/transaction/entities/transaction.ts'
 import { itemColumns, toItem } from './item-row.ts'
+import type { OpenTransaction } from '../in-transaction.ts'
 import { isWaiting, itemEvents, items, runs, transactions } from '../schema.ts'
 import { toTransaction, transactionColumns } from '../transaction/transaction-row.ts'
-
-export type OpenTransaction = Parameters<Parameters<NodePgDatabase['transaction']>[0]>[0]
 
 export class PostgresReconciliationSession implements ReconciliationSession {
   private readonly tx: OpenTransaction

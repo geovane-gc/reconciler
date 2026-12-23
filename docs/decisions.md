@@ -62,6 +62,14 @@ it may read a row twice but never skips one.
 The cost: a long open transaction makes runs reread more. After restoring a dump into another
 database the ids no longer compare, so the next run must be a full one.
 
+## The first migration is written by hand
+`0000_baseline.sql` creates each table and index only if it does not exist, so a database from before
+there were migrations keeps its data. The SQL that `drizzle-kit` generates has no such check and would
+fail there. Later migrations are generated from `schema.ts`.
+
+The cost: Drizzle's migrator needs `CREATE` on the database at every start, which the service did not
+need before.
+
 ## Not solved: the first run is slow
 It writes items one at a time: about 24 s for 100,000 references in the same benchmark. Writing in
 batches is the next improvement.

@@ -48,6 +48,36 @@ curl -s 'http://127.0.0.1:3000/items?left=ledger&right=bank&status=amount_mismat
 Logs are JSON, one line per event, with a request id. Settings: `DATABASE_URL` (required), `HOST`,
 `PORT` and `LOG_LEVEL`.
 
+## Database permissions
+
+The service applies its pending migrations each time it starts. A superuser, as in the example above,
+or the owner of the database can already do that. Any other role needs these grants, run while connected
+to the service's database:
+
+```sql
+GRANT CREATE ON DATABASE <database> TO <role>;
+GRANT CREATE ON SCHEMA public TO <role>;
+```
+
+Keep the first grant after the first start. Drizzle's migrator runs `CREATE SCHEMA IF NOT EXISTS` every
+time, and PostgreSQL checks the permission even when the schema exists. Without it, the service stops at
+startup with `permission denied for database`.
+
+## Change the tables
+
+1. Edit `src/infrastructure/postgres/schema.ts`.
+2. Generate the migration:
+
+   ```sh
+   npm run db:generate
+   ```
+
+3. Review the new SQL file in `src/infrastructure/postgres/migrations/`, and commit it with the `meta/`
+   folder.
+
+The next start applies it. Do not edit a migration that a database has already applied: the migrator
+does not run it again.
+
 ## Run the tests
 
 They use Docker to start a real PostgreSQL.

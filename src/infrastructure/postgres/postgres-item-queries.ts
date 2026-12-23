@@ -1,17 +1,20 @@
-import type { Pool } from 'pg'
+import { and, count, eq, gt } from 'drizzle-orm'
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type {
   ItemFilter,
   ItemQueries,
   UnresolvedCount,
 } from '../../application/ports/item-queries.ts'
 import type { ReconciliationItem } from '../../domain/reconciliation/reconciliation-item.ts'
-import { toItem, type ItemRow } from './item-row.ts'
+import { itemColumns, toItem } from './item-row.ts'
+import { rethrowDriverError } from './rethrow-driver-error.ts'
+import { isUnresolved, items } from './schema.ts'
 
 export class PostgresItemQueries implements ItemQueries {
-  private readonly pool: Pool
+  private readonly db: NodePgDatabase
 
-  constructor(pool: Pool) {
-    this.pool = pool
+  constructor(db: NodePgDatabase) {
+    this.db = db
   }
 
   async list(
@@ -19,21 +22,29 @@ export class PostgresItemQueries implements ItemQueries {
     rightSource: string,
     filter: ItemFilter,
   ): Promise<ReconciliationItem[]> {
-    const { rows } = await this.pool.query<ItemRow>(
-      `SELECT reference, status, left_ids, right_ids FROM items
-       WHERE left_source = $1 AND right_source = $2
-         AND ($3::text IS NULL OR status = $3)
-         AND ($4::text IS NULL OR reference > $4)
-       ORDER BY reference LIMIT $5`,
-      [leftSource, rightSource, filter.status ?? null, filter.after ?? null, filter.limit],
-    )
+    const rows = await this.db
+      .select(itemColumns)
+      .from(items)
+      .where(
+        and(
+          eq(items.leftSource, leftSource),
+          eq(items.rightSource, rightSource),
+          filter.status === undefined ? undefined : eq(items.status, filter.status),
+          filter.after === undefined ? undefined : gt(items.reference, filter.after),
+        ),
+      )
+      .orderBy(items.reference)
+      .limit(filter.limit)
+      .catch(rethrowDriverError)
     return rows.map(toItem)
   }
 
-  async countUnresolved(): Promise<UnresolvedCount[]> {
-    const { rows } = await this.pool.query<UnresolvedCount>(
-      `SELECT status, count(*)::int AS count FROM items WHERE status <> 'matched' GROUP BY status`,
-    )
-    return rows
+  countUnresolved(): Promise<UnresolvedCount[]> {
+    return this.db
+      .select({ status: items.status, count: count() })
+      .from(items)
+      .where(isUnresolved)
+      .groupBy(items.status)
+      .catch(rethrowDriverError)
   }
 }

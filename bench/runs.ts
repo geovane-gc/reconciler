@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
 import { IngestTransactions } from '../src/application/use-cases/ingest-transactions.ts'
 import { RunReconciliation } from '../src/application/use-cases/run-reconciliation.ts'
@@ -19,11 +20,12 @@ const policy = new ReconciliationPolicy(new Date('2026-01-10T12:00:00Z'), 60_000
 
 const container = await new PostgreSqlContainer('postgres:17-alpine').start()
 const pool = new pg.Pool({ connectionString: container.getConnectionUri() })
-const ingestTransactions = new IngestTransactions(new PostgresTransactionRepository(pool))
-const runReconciliation = new RunReconciliation(new PostgresReconciliationUnitOfWork(pool))
+const db = drizzle(pool)
+const ingestTransactions = new IngestTransactions(new PostgresTransactionRepository(db))
+const runReconciliation = new RunReconciliation(new PostgresReconciliationUnitOfWork(db))
 
 try {
-  await migrate(pool)
+  await migrate(db)
   for (const size of HISTORY) {
     await pool.query('TRUNCATE transactions, runs, items, item_events RESTART IDENTITY')
     await seed(size)

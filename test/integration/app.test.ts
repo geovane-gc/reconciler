@@ -1,4 +1,5 @@
 import { Writable } from 'node:stream'
+import { drizzle } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance } from 'fastify'
 import pg from 'pg'
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest'
@@ -16,7 +17,7 @@ function appWith(pool: pg.Pool): FastifyInstance {
       done()
     },
   })
-  return buildApp(pool, { level: 'info', stream })
+  return buildApp(drizzle(pool), { level: 'info', stream })
 }
 
 function tx(n: number, overrides: Record<string, unknown> = {}) {
@@ -156,4 +157,39 @@ test('without a database, hides the cause from the caller and still serves metri
     await broken.close()
     await pool.end()
   }
+})
+
+test('logs why an ingest failed without its amounts', async () => {
+  await database.pool.query(
+    `CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql
+     AS $$ BEGIN RAISE EXCEPTION 'disk on fire'; END $$`,
+  )
+  try {
+    await database.pool.query(
+      'CREATE TRIGGER refuse BEFORE INSERT ON transactions FOR EACH ROW EXECUTE FUNCTION refuse()',
+    )
+    expect((await send('bank', tx(1, { amount: '918273645546' }))).statusCode).toBe(500)
+  } finally {
+    await database.pool.query('DROP FUNCTION refuse CASCADE')
+  }
+  expect(logs.join('')).toContain('disk on fire')
+  expect(logs.join('')).not.toContain('918273645546')
+})
+
+test('keeps an 18-digit amount exact', async () => {
+  await send('bank', tx(1, { amount: '999999999999999999' }))
+  expect((await send('bank', tx(1, { amount: '999999999999999999' }))).json()).toMatchObject({
+    replayed: 1,
+  })
+  expect((await send('bank', tx(1, { amount: '999999999999999998' }))).json()).toMatchObject({
+    conflicts: ['id-1'],
+  })
+})
+
+test('lists ids exactly as they were sent', async () => {
+  const ids = [' spaced ', 'NULL', 'a"b', 'c\\d', 'line\nbreak', '{e,f}', 'ção']
+  await send('ledger', ...ids.map((externalId) => tx(1, { externalId })))
+  await reconcile()
+  const [item] = (await items()).json().items
+  expect(item.leftIds).toEqual(ids.toSorted())
 })

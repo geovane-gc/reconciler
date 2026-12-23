@@ -1,7 +1,7 @@
 import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { Reconciler } from '../../src/domain/reconciliation/reconciler.ts'
-import { ReconciliationPolicy } from '../../src/domain/reconciliation/reconciliation-policy.ts'
+import { Reconciler } from '../../src/domain/reconciliation/services/reconciler.ts'
+import { ReconciliationPolicy } from '../../src/domain/reconciliation/value-objects/reconciliation-policy.ts'
 import { toTransaction, type TransactionFields } from '../support/transaction.ts'
 
 const asOf = new Date('2026-01-10T12:00:00Z')

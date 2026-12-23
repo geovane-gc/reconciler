@@ -1,5 +1,5 @@
-import { Money } from '../../src/domain/transaction/money.ts'
-import { Transaction } from '../../src/domain/transaction/transaction.ts'
+import { Money } from '../../src/domain/transaction/value-objects/money.ts'
+import { Transaction } from '../../src/domain/transaction/entities/transaction.ts'
 
 export type TransactionFields = {
   source: string

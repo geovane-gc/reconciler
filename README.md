@@ -60,11 +60,15 @@ npm run bench   # optional, under a minute
 
 ## How it works
 
-- `src/reconcile.ts`: the rules, as a pure function with no database or clock.
-- `src/store.ts`: idempotent ingestion, and incremental runs that record only what changed.
-- `src/app.ts`: the HTTP API.
-- `src/metrics.ts`: the Prometheus metrics.
-- `src/schema.sql`: the tables.
+The code follows a hexagonal architecture. Dependencies point inward, and a test fails if the domain or
+the application imports from an outer layer.
+
+- `src/domain/`: transactions, money and the reconciliation rules, with no database or HTTP.
+- `src/application/`: the use cases (ingest transactions, run a reconciliation, list items) and the
+  ports they need.
+- `src/infrastructure/`: the adapters for PostgreSQL, HTTP and Prometheus.
+- `src/app.ts`: connects the adapters to the use cases.
+- `src/main.ts`: starts and stops the process.
 
 The reasoning and trade-offs are in [docs/decisions.md](docs/decisions.md).
 

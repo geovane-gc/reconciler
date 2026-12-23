@@ -1,11 +1,24 @@
 # Decisions
 
+## The rules do not know about PostgreSQL or HTTP
+The domain and the use cases import no library, and the use cases reach the database through ports.
+The rules can be tested without a database, and `test/unit/dependency-rule.test.ts` keeps it that way.
+The cost: more files, and a new stored field has to be mapped in each layer that uses it.
+
+There is no injection container, generic repository or event bus. `src/app.ts` creates a handful of
+objects by hand, each port has only the methods its callers need, and nothing reacts to events yet.
+
 ## Money is a bigint in minor units
 Floats lose cents on large values. The cost: callers must convert to minor units before sending.
 
 ## The same id with different content is a conflict, not an update
 Overwriting would hide that a provider changed history. The original is kept and the conflict is
 reported to the caller. The cost: a legitimate correction needs a new id. Conflicts are not stored yet.
+
+## A batch is inserted in a fixed order
+Two overlapping batches that insert the same ids in opposite orders would each wait for a row the
+other holds, and PostgreSQL would abort one with a deadlock. Sorting by source and id before inserting
+makes the second batch wait instead. The cost: conflicts are found in that order, not in the order sent.
 
 ## Duplicated references are never resolved automatically
 Two entries may be a double charge or a valid split payment, and the data cannot tell which. The

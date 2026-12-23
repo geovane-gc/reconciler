@@ -176,6 +176,31 @@ test('logs why an ingest failed without its amounts', async () => {
   expect(logs.join('')).not.toContain('918273645546')
 })
 
+test('logs a refused row without its amount, even when the database reports parameters', async () => {
+  const pool = new pg.Pool({
+    connectionString: database.pool.options.connectionString,
+    options: '-c log_parameter_max_length_on_error=-1',
+  })
+  const reporting = appWith(pool)
+  await database.pool.query(
+    'ALTER TABLE transactions ADD CONSTRAINT boom CHECK (amount <> 918273645546)',
+  )
+  try {
+    const response = await reporting.inject({
+      method: 'POST',
+      url: '/sources/bank/transactions',
+      payload: { transactions: [tx(1, { amount: '918273645546' })] },
+    })
+    expect(response.statusCode).toBe(500)
+  } finally {
+    await database.pool.query('ALTER TABLE transactions DROP CONSTRAINT boom')
+    await reporting.close()
+    await pool.end()
+  }
+  expect(logs.join('')).toContain('boom')
+  expect(logs.join('')).not.toContain('918273645546')
+})
+
 test('keeps an 18-digit amount exact', async () => {
   await send('bank', tx(1, { amount: '999999999999999999' }))
   expect((await send('bank', tx(1, { amount: '999999999999999999' }))).json()).toMatchObject({

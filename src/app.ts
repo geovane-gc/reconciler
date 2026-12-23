@@ -1,8 +1,8 @@
-import type { FastifyInstance, FastifyServerOptions } from 'fastify'
+import type { FastifyInstance } from 'fastify'
 import { IngestTransactions } from './application/transaction/use-cases/ingest-transactions.ts'
 import { ListItems } from './application/reconciliation/use-cases/list-items.ts'
 import { RunReconciliation } from './application/reconciliation/use-cases/run-reconciliation.ts'
-import { createServer } from './infrastructure/http/create-server.ts'
+import { createServer, type LoggerOptions } from './infrastructure/http/create-server.ts'
 import { registerItemRoutes } from './infrastructure/http/reconciliation/item-routes.ts'
 import { registerOperationsRoutes } from './infrastructure/http/operations-routes.ts'
 import { registerRunRoutes } from './infrastructure/http/reconciliation/run-routes.ts'
@@ -16,7 +16,7 @@ import { PostgresTransactionRepository } from './infrastructure/postgres/transac
 
 export function buildApp(
   db: PooledDatabase,
-  logger: NonNullable<FastifyServerOptions['logger']> = false,
+  logger: LoggerOptions = false,
 ): FastifyInstance {
   const app = createServer(logger)
   const itemQueries = new PostgresItemQueries(db)

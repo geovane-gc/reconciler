@@ -2,6 +2,6 @@ import type { Transaction } from '../../../domain/transaction/entities/transacti
 
 export type KnownTransaction = { received: Transaction; stored: Transaction }
 
-export interface TransactionRepository {
-  addNew(transactions: readonly Transaction[]): Promise<KnownTransaction[]>
+export abstract class TransactionRepository {
+  abstract addNew(transactions: readonly Transaction[]): Promise<KnownTransaction[]>
 }

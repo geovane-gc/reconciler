@@ -1,5 +1,5 @@
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from '@prometheus-io/client'
-import type { ItemQueries } from '../../application/reconciliation/ports/item-queries.ts'
+import type { ReconciliationItemRepository } from '../../application/reconciliation/repositories/reconciliation-item-repository.ts'
 
 export class PrometheusMetrics {
   readonly registry = new Registry()
@@ -8,7 +8,7 @@ export class PrometheusMetrics {
   readonly runs: Histogram<'mode' | 'outcome'>
   readonly changes: Counter<'status'>
 
-  constructor(itemQueries: ItemQueries, reportAndKeepServing: (error: unknown) => void) {
+  constructor(itemRepository: ReconciliationItemRepository, reportAndKeepServing: (error: unknown) => void) {
     const registers = [this.registry]
     collectDefaultMetrics({ register: this.registry })
 
@@ -20,7 +20,7 @@ export class PrometheusMetrics {
       async collect() {
         this.reset()
         try {
-          for (const { status, count } of await itemQueries.countUnresolved()) {
+          for (const { status, count } of await itemRepository.countUnresolved()) {
             this.set({ status }, count)
           }
         } catch (error) {

@@ -10,7 +10,7 @@ import { Money } from '../src/domain/transaction/value-objects/money.ts'
 import { Transaction } from '../src/domain/transaction/entities/transaction.ts'
 import { migrate } from '../src/infrastructure/postgres/migrate.ts'
 import { PostgresReconciliationUnitOfWork } from '../src/infrastructure/postgres/reconciliation/postgres-reconciliation-unit-of-work.ts'
-import { PostgresTransactionRepository } from '../src/infrastructure/postgres/transaction/repositories/postgres-transaction-repository.ts'
+import { DrizzleTransactionRepository } from '../src/infrastructure/postgres/transaction/repositories/drizzle-transaction-repository.ts'
 
 const HISTORY = [10_000, 100_000]
 const NEW_REFERENCES = 100
@@ -21,7 +21,7 @@ const policy = new ReconciliationPolicy(new Date('2026-01-10T12:00:00Z'), 60_000
 const container = await new PostgreSqlContainer('postgres:17-alpine').start()
 const pool = new pg.Pool({ connectionString: container.getConnectionUri() })
 const db = drizzle(pool)
-const ingestTransactions = new IngestTransactions(new PostgresTransactionRepository(db))
+const ingestTransactions = new IngestTransactions(new DrizzleTransactionRepository(db))
 const runReconciliation = new RunReconciliation(new PostgresReconciliationUnitOfWork(db))
 
 try {

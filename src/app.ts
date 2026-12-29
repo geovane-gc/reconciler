@@ -9,27 +9,27 @@ import { registerRunRoutes } from './infrastructure/http/reconciliation/run-rout
 import { registerTransactionRoutes } from './infrastructure/http/transaction/transaction-routes.ts'
 import { PrometheusMetrics } from './infrastructure/metrics/prometheus-metrics.ts'
 import type { PooledDatabase } from './infrastructure/postgres/in-transaction.ts'
-import { ping } from './infrastructure/postgres/ping.ts'
-import { PostgresItemQueries } from './infrastructure/postgres/reconciliation/postgres-item-queries.ts'
+import { DrizzleDatabaseHealthRepository } from './infrastructure/postgres/operations/repositories/drizzle-database-health-repository.ts'
+import { DrizzleReconciliationItemRepository } from './infrastructure/postgres/reconciliation/repositories/drizzle-reconciliation-item-repository.ts'
 import { PostgresReconciliationUnitOfWork } from './infrastructure/postgres/reconciliation/postgres-reconciliation-unit-of-work.ts'
-import { PostgresTransactionRepository } from './infrastructure/postgres/transaction/repositories/postgres-transaction-repository.ts'
+import { DrizzleTransactionRepository } from './infrastructure/postgres/transaction/repositories/drizzle-transaction-repository.ts'
 
 export function buildApp(
   db: PooledDatabase,
   logger: LoggerOptions = false,
 ): FastifyInstance {
   const app = createServer(logger)
-  const itemQueries = new PostgresItemQueries(db)
-  const metrics = new PrometheusMetrics(itemQueries, (error) =>
+  const itemRepository = new DrizzleReconciliationItemRepository(db)
+  const metrics = new PrometheusMetrics(itemRepository, (error) =>
     app.log.error({ err: error }, 'could not count unresolved items'),
   )
-  const ingestTransactions = new IngestTransactions(new PostgresTransactionRepository(db))
+  const ingestTransactions = new IngestTransactions(new DrizzleTransactionRepository(db))
   const runReconciliation = new RunReconciliation(new PostgresReconciliationUnitOfWork(db))
 
   registerTransactionRoutes(app, ingestTransactions, metrics)
   registerRunRoutes(app, runReconciliation, metrics)
-  registerItemRoutes(app, new ListItems(itemQueries))
-  registerOperationsRoutes(app, () => ping(db), metrics)
+  registerItemRoutes(app, new ListItems(itemRepository))
+  registerOperationsRoutes(app, new DrizzleDatabaseHealthRepository(db), metrics)
 
   return app
 }

@@ -1,17 +1,18 @@
 import { and, eq, sql } from 'drizzle-orm'
-import type {
-  KnownTransaction,
+import {
   TransactionRepository,
+  type KnownTransaction,
 } from '../../../../application/transaction/repositories/transaction-repository.ts'
 import type { Transaction } from '../../../../domain/transaction/entities/transaction.ts'
 import { inTransaction, type PooledDatabase } from '../../in-transaction.ts'
 import { transactions } from '../../schema.ts'
 import { toTransaction, transactionColumns } from '../transaction-row.ts'
 
-export class PostgresTransactionRepository implements TransactionRepository {
+export class DrizzleTransactionRepository extends TransactionRepository {
   private readonly db: PooledDatabase
 
   constructor(db: PooledDatabase) {
+    super()
     this.db = db
   }
 

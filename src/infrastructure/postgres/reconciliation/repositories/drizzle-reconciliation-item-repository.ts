@@ -1,19 +1,20 @@
 import { and, count, eq, gt } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
-import type {
-  ItemFilter,
-  ItemQueries,
-  UnresolvedCount,
-} from '../../../application/reconciliation/ports/item-queries.ts'
-import type { ReconciliationItem } from '../../../domain/reconciliation/entities/reconciliation-item.ts'
-import { itemColumns, toItem } from './item-row.ts'
-import { rethrowDriverError } from '../rethrow-driver-error.ts'
-import { isUnresolved, items } from '../schema.ts'
+import {
+  ReconciliationItemRepository,
+  type ItemFilter,
+  type UnresolvedCount,
+} from '../../../../application/reconciliation/repositories/reconciliation-item-repository.ts'
+import type { ReconciliationItem } from '../../../../domain/reconciliation/entities/reconciliation-item.ts'
+import { itemColumns, toItem } from '../item-row.ts'
+import { rethrowDriverError } from '../../rethrow-driver-error.ts'
+import { isUnresolved, items } from '../../schema.ts'
 
-export class PostgresItemQueries implements ItemQueries {
+export class DrizzleReconciliationItemRepository extends ReconciliationItemRepository {
   private readonly db: NodePgDatabase
 
   constructor(db: NodePgDatabase) {
+    super()
     this.db = db
   }
 

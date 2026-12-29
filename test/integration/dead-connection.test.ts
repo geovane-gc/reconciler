@@ -8,7 +8,7 @@ import { IngestTransactions } from '../../src/application/transaction/use-cases/
 import { ReconciliationPolicy } from '../../src/domain/reconciliation/value-objects/reconciliation-policy.ts'
 import { SourcePair } from '../../src/domain/reconciliation/value-objects/source-pair.ts'
 import { PostgresReconciliationUnitOfWork } from '../../src/infrastructure/postgres/reconciliation/postgres-reconciliation-unit-of-work.ts'
-import { PostgresTransactionRepository } from '../../src/infrastructure/postgres/transaction/repositories/postgres-transaction-repository.ts'
+import { DrizzleTransactionRepository } from '../../src/infrastructure/postgres/transaction/repositories/drizzle-transaction-repository.ts'
 import { startDatabase } from '../support/database.ts'
 import { toTransaction } from '../support/transaction.ts'
 
@@ -27,7 +27,7 @@ const operations = [
   {
     name: 'an ingest',
     call: (pool: pg.Pool) =>
-      new IngestTransactions(new PostgresTransactionRepository(drizzle(pool))).execute([received]),
+      new IngestTransactions(new DrizzleTransactionRepository(drizzle(pool))).execute([received]),
     succeeded: { inserted: 1, replayed: 0, conflicts: [] },
   },
   {

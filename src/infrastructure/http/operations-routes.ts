@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify'
+import type { DatabaseHealthRepository } from '../../application/operations/repositories/database-health-repository.ts'
 import type { PrometheusMetrics } from '../metrics/prometheus-metrics.ts'
 
 export function registerOperationsRoutes(
   app: FastifyInstance,
-  ping: () => Promise<unknown>,
+  healthRepository: DatabaseHealthRepository,
   metrics: PrometheusMetrics,
 ): void {
   app.addHook('onResponse', async (request, reply) => {
@@ -19,7 +20,7 @@ export function registerOperationsRoutes(
 
   app.get('/health', { logLevel: 'warn' }, async (request, reply) => {
     try {
-      await ping()
+      await healthRepository.ping()
       return { status: 'ok' }
     } catch (error) {
       request.log.error({ err: error }, 'database unreachable')

@@ -138,6 +138,21 @@ test('looks only at new and waiting references', async () => {
   expect(await run(pool, 'ledger', 'bank', options)).toMatchObject({ examined: 2 })
 })
 
+test('the repository revisits the statuses supplied by its caller', async () => {
+  await ingest(pool, [tx('ledger', 1), tx('bank', 1), tx('ledger', 2)])
+  await run(pool, 'ledger', 'bank', options)
+  await run(pool, 'ledger', 'bank', options)
+
+  const unitOfWork = new PostgresReconciliationUnitOfWork(drizzle(pool))
+  const pair = new SourcePair('ledger', 'bank')
+  const { left, right } = await unitOfWork.execute(pair, (repository) =>
+    repository.loadTransactions({ mode: 'affected', revisitStatuses: ['matched'] }),
+  )
+
+  expect(left.map(({ reference }) => reference)).toEqual(['order-1'])
+  expect(right.map(({ reference }) => reference)).toEqual(['order-1'])
+})
+
 test('a pending item expires without any new data', async () => {
   await ingest(pool, [tx('ledger', 1, { occurredAt: options.asOf })])
   await run(pool, 'ledger', 'bank', options)

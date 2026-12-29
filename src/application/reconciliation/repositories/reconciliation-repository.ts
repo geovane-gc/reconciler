@@ -4,8 +4,12 @@ import type { Transaction } from '../../../domain/transaction/entities/transacti
 
 export type ItemChange = { item: ReconciliationItem; previousStatus: ItemStatus | null }
 
+export type TransactionScope =
+  | { mode: 'all' }
+  | { mode: 'affected'; revisitStatuses: readonly ItemStatus[] }
+
 export abstract class ReconciliationRepository {
-  abstract loadTransactions(scope: 'all' | 'affected'): Promise<{ left: Transaction[]; right: Transaction[] }>
+  abstract loadTransactions(scope: TransactionScope): Promise<{ left: Transaction[]; right: Transaction[] }>
   abstract findItems(references: string[]): Promise<ReconciliationItem[]>
   abstract saveRun(asOf: Date, changes: ItemChange[]): Promise<string>
 }

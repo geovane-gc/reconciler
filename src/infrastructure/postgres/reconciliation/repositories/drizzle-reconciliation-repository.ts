@@ -4,13 +4,15 @@ import { RunInProgressError } from '../../../../application/reconciliation/error
 import {
   ReconciliationRepository,
   type ItemChange,
+  type TransactionScope,
 } from '../../../../application/reconciliation/repositories/reconciliation-repository.ts'
 import type { ReconciliationItem } from '../../../../domain/reconciliation/entities/reconciliation-item.ts'
+import type { ItemStatus } from '../../../../domain/reconciliation/value-objects/item-status.ts'
 import type { SourcePair } from '../../../../domain/reconciliation/value-objects/source-pair.ts'
 import type { Transaction } from '../../../../domain/transaction/entities/transaction.ts'
 import { itemColumns, toItem } from '../item-row.ts'
 import type { OpenTransaction } from '../../in-transaction.ts'
-import { isWaiting, itemEvents, items, runs, transactions } from '../../schema.ts'
+import { itemEvents, items, runs, transactions } from '../../schema.ts'
 import { toTransaction, transactionColumns } from '../../transaction/transaction-row.ts'
 
 export class DrizzleReconciliationRepository extends ReconciliationRepository {
@@ -38,11 +40,11 @@ export class DrizzleReconciliationRepository extends ReconciliationRepository {
   }
 
   async loadTransactions(
-    scope: 'all' | 'affected',
+    scope: TransactionScope,
   ): Promise<{ left: Transaction[]; right: Transaction[] }> {
-    const since = scope === 'affected' ? await this.lastWatermark() : undefined
-    const transactions = since
-      ? await this.readAffectedInOneSnapshot(since)
+    const since = scope.mode === 'affected' ? await this.lastWatermark() : undefined
+    const transactions = scope.mode === 'affected' && since !== undefined
+      ? await this.readAffectedInOneSnapshot(since, scope.revisitStatuses)
       : await this.readAllInOneSnapshot()
     return {
       left: transactions.filter((t) => t.source === this.pair.left),
@@ -133,8 +135,13 @@ export class DrizzleReconciliationRepository extends ReconciliationRepository {
     return rows.map(toTransaction)
   }
 
-  private async readAffectedInOneSnapshot(since: string): Promise<Transaction[]> {
+  private async readAffectedInOneSnapshot(
+    since: string,
+    revisitStatuses: readonly ItemStatus[],
+  ): Promise<Transaction[]> {
     const fromEitherSource = inArray(transactions.source, [this.pair.left, this.pair.right])
+    // Literal statuses let PostgreSQL match the partial index when the filter permits it.
+    const statusFilter = inArray(items.status, revisitStatuses).inlineParams()
     const affected = this.tx.$with('affected').as(
       union(
         this.tx
@@ -148,7 +155,7 @@ export class DrizzleReconciliationRepository extends ReconciliationRepository {
             and(
               eq(items.leftSource, this.pair.left),
               eq(items.rightSource, this.pair.right),
-              isWaiting,
+              statusFilter,
             ),
           ),
       ),

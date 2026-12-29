@@ -22,7 +22,7 @@ const timestamptzOfAnyYear = customType<{ data: Date; driverData: string }>({
 
 const xid8 = customType<{ data: string }>({ dataType: () => 'xid8' })
 
-export const isWaiting = sql`status IN ('pending', 'missing_left', 'missing_right')`
+const isWaiting = sql`status IN ('pending', 'missing_left', 'missing_right')`
 export const isUnresolved = sql`status <> 'matched'`
 
 export const transactions = pgTable(

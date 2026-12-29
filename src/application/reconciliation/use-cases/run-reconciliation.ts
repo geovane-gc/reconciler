@@ -1,8 +1,11 @@
 import { Reconciler } from '../../../domain/reconciliation/services/reconciler.ts'
 import type { ReconciliationItem } from '../../../domain/reconciliation/entities/reconciliation-item.ts'
+import type { ItemStatus } from '../../../domain/reconciliation/value-objects/item-status.ts'
 import type { ReconciliationPolicy } from '../../../domain/reconciliation/value-objects/reconciliation-policy.ts'
 import type { SourcePair } from '../../../domain/reconciliation/value-objects/source-pair.ts'
 import type { ReconciliationUnitOfWork } from '../ports/reconciliation-unit-of-work.ts'
+
+const revisitStatuses = ['pending', 'missing_left', 'missing_right'] as const satisfies readonly ItemStatus[]
 
 export type RunReport = {
   runId: string
@@ -19,7 +22,9 @@ export class RunReconciliation {
 
   execute(pair: SourcePair, policy: ReconciliationPolicy, full: boolean): Promise<RunReport> {
     return this.unitOfWork.execute(pair, async (repository) => {
-      const { left, right } = await repository.loadTransactions(full ? 'all' : 'affected')
+      const { left, right } = await repository.loadTransactions(
+        full ? { mode: 'all' } : { mode: 'affected', revisitStatuses },
+      )
       const items = new Reconciler(policy).reconcile(left, right)
       const stored = await repository.findItems(items.map((item) => item.reference))
       const previous = new Map(stored.map((item) => [item.reference, item]))

@@ -1,8 +1,14 @@
 # Decisions
 
 ## The rules do not know about PostgreSQL or HTTP
-The domain and the use cases import no library, and the use cases reach the database through ports.
-The rules can be tested without a database, and `test/unit/dependency-rule.test.ts` keeps it that way.
+The domain and use cases do not import database libraries. Database access goes through abstract
+repository classes in the application layer with Drizzle implementations in infrastructure.
+`test/unit/dependency-rule.test.ts` guards those boundaries.
+
+The unit of work owns the transaction and passes a transaction-scoped `ReconciliationRepository`
+to the run. That repository takes the pair lock and captures the watermark before reading.
+Item listing, metrics, transaction ingestion and database health also use repositories. Connection
+lifecycle and schema migrations stay in database infrastructure.
 The cost: more files, and a new stored field has to be mapped in each layer that uses it.
 
 There is no injection container, generic repository or event bus. `src/app.ts` creates a handful of

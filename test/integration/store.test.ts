@@ -8,7 +8,7 @@ import { RunReconciliation } from '../../src/application/reconciliation/use-case
 import { ReconciliationPolicy } from '../../src/domain/reconciliation/value-objects/reconciliation-policy.ts'
 import { SourcePair } from '../../src/domain/reconciliation/value-objects/source-pair.ts'
 import { PostgresReconciliationUnitOfWork } from '../../src/infrastructure/postgres/reconciliation/postgres-reconciliation-unit-of-work.ts'
-import { PostgresTransactionRepository } from '../../src/infrastructure/postgres/transaction/repositories/postgres-transaction-repository.ts'
+import { DrizzleTransactionRepository } from '../../src/infrastructure/postgres/transaction/repositories/drizzle-transaction-repository.ts'
 import { startDatabase } from '../support/database.ts'
 import { toTransaction, type TransactionFields } from '../support/transaction.ts'
 
@@ -30,7 +30,7 @@ function tx(source: string, n: number, overrides: Partial<TransactionFields> = {
 }
 
 function ingest(pool: pg.Pool, batch: TransactionFields[]) {
-  const useCase = new IngestTransactions(new PostgresTransactionRepository(drizzle(pool)))
+  const useCase = new IngestTransactions(new DrizzleTransactionRepository(drizzle(pool)))
   return useCase.execute(batch.map(toTransaction))
 }
 
@@ -205,7 +205,7 @@ test('finds stored items among more references than a statement can bind one by 
 
   const found = await new PostgresReconciliationUnitOfWork(drizzle(pool)).execute(
     new SourcePair('ledger', 'bank'),
-    (session) => session.findItems(references),
+    (repository) => repository.findItems(references),
   )
 
   expect(found).toMatchObject([{ reference: 'order-1', status: 'matched' }])
@@ -225,7 +225,7 @@ test.each([
   '9999-12-31T23:59:59-23:59',
 ])('stores and reads back %s as the driver does', async (text) => {
   const occurredAt = new Date(text)
-  const repository = new PostgresTransactionRepository(drizzle(pool))
+  const repository = new DrizzleTransactionRepository(drizzle(pool))
   const received = toTransaction(tx('bank', 1, { occurredAt }))
   await repository.addNew([received])
   await pool.query(

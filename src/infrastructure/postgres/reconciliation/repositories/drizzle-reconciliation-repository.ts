@@ -1,33 +1,40 @@
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { union } from 'drizzle-orm/pg-core'
-import type {
-  ItemChange,
-  ReconciliationSession,
-} from '../../../application/reconciliation/ports/reconciliation-session.ts'
-import type { ReconciliationItem } from '../../../domain/reconciliation/entities/reconciliation-item.ts'
-import type { SourcePair } from '../../../domain/reconciliation/value-objects/source-pair.ts'
-import type { Transaction } from '../../../domain/transaction/entities/transaction.ts'
-import { itemColumns, toItem } from './item-row.ts'
-import type { OpenTransaction } from '../in-transaction.ts'
-import { isWaiting, itemEvents, items, runs, transactions } from '../schema.ts'
-import { toTransaction, transactionColumns } from '../transaction/transaction-row.ts'
+import { RunInProgressError } from '../../../../application/reconciliation/errors/run-in-progress-error.ts'
+import {
+  ReconciliationRepository,
+  type ItemChange,
+} from '../../../../application/reconciliation/repositories/reconciliation-repository.ts'
+import type { ReconciliationItem } from '../../../../domain/reconciliation/entities/reconciliation-item.ts'
+import type { SourcePair } from '../../../../domain/reconciliation/value-objects/source-pair.ts'
+import type { Transaction } from '../../../../domain/transaction/entities/transaction.ts'
+import { itemColumns, toItem } from '../item-row.ts'
+import type { OpenTransaction } from '../../in-transaction.ts'
+import { isWaiting, itemEvents, items, runs, transactions } from '../../schema.ts'
+import { toTransaction, transactionColumns } from '../../transaction/transaction-row.ts'
 
-export class PostgresReconciliationSession implements ReconciliationSession {
+export class DrizzleReconciliationRepository extends ReconciliationRepository {
   private readonly tx: OpenTransaction
   private readonly pair: SourcePair
   private readonly watermarkTakenBeforeReading: string
 
   private constructor(tx: OpenTransaction, pair: SourcePair, watermarkTakenBeforeReading: string) {
+    super()
     this.tx = tx
     this.pair = pair
     this.watermarkTakenBeforeReading = watermarkTakenBeforeReading
   }
 
-  static async open(tx: OpenTransaction, pair: SourcePair): Promise<PostgresReconciliationSession> {
+  static async open(tx: OpenTransaction, pair: SourcePair): Promise<DrizzleReconciliationRepository> {
+    const { rows: lock } = await tx.execute<{ acquired: boolean }>(
+      sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${JSON.stringify([pair.left, pair.right])}, 0)) AS acquired`,
+    )
+    if (!lock[0]!.acquired) throw new RunInProgressError()
+
     const { rows } = await tx.execute<{ watermark: string }>(
       sql`SELECT pg_snapshot_xmin(pg_current_snapshot()) AS watermark`,
     )
-    return new PostgresReconciliationSession(tx, pair, rows[0]!.watermark)
+    return new DrizzleReconciliationRepository(tx, pair, rows[0]!.watermark)
   }
 
   async loadTransactions(

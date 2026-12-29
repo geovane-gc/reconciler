@@ -30,3 +30,25 @@ test('the domain imports nothing outside the domain', () => {
 test('the application imports only the domain and itself', () => {
   expect(forbiddenImports('application', ['application', 'domain'])).toEqual([])
 })
+
+test('only Drizzle repositories and database infrastructure import the database driver', () => {
+  const databaseInfrastructure = new Set([
+    'main.ts',
+    'infrastructure/postgres/in-transaction.ts',
+    'infrastructure/postgres/migrate.ts',
+    'infrastructure/postgres/rethrow-driver-error.ts',
+    'infrastructure/postgres/schema.ts',
+  ])
+  const drizzleRepository = /^infrastructure\/postgres\/(?:[^/]+\/)*repositories\/drizzle-[^/]+-repository\.ts$/
+  const databaseDriver = /^(drizzle-orm|pg|pg-types)(\/|$)/
+  const offenders = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => file.endsWith('.ts'))
+    .filter((file) => !databaseInfrastructure.has(file) && !drizzleRepository.test(file))
+    .filter((file) => {
+      const imports = readFileSync(join(src, file), 'utf8').matchAll(importSpecifier)
+      return [...imports].some(([, specifier]) => databaseDriver.test(specifier!))
+    })
+
+  expect(offenders).toEqual([])
+})

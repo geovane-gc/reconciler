@@ -9,7 +9,7 @@ export type ItemFilter = {
 
 export type UnresolvedCount = { status: ItemStatus; count: number }
 
-export interface ItemQueries {
-  list(leftSource: string, rightSource: string, filter: ItemFilter): Promise<ReconciliationItem[]>
-  countUnresolved(): Promise<UnresolvedCount[]>
+export abstract class ReconciliationItemRepository {
+  abstract list(leftSource: string, rightSource: string, filter: ItemFilter): Promise<ReconciliationItem[]>
+  abstract countUnresolved(): Promise<UnresolvedCount[]>
 }
